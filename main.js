@@ -3,9 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* ---------------- Config ---------------- */
-const MODEL_PATH = './public/tomato_test.glb';
-const LEAF_NAME = /leaf/i; // tested first
-const SWAY_NAME = /stem|branch/i; // other nodes that sway
+const MODEL_PATH = './public/tomato_plant.glb';
+const LEAF_NAME = /_L\d+$/i; // tested first
+const SWAY_NAME = /stem/i; // other nodes that sway
 const LEAF_NORMAL_LOCAL = new THREE.Vector3(0, 1, 0); // leaf face normal in leaf-local space (press D to check)
 
 const rad = THREE.MathUtils.degToRad;
@@ -43,7 +43,7 @@ const [mainView, topView, sideView] = views;
 const sun = { az: rad(45), el: rad(50), dir: new THREE.Vector3() };
 const center = new THREE.Vector3(),
   size = new THREE.Vector3();
-let maxDim = 1,
+let maxDim = 1, // max dimension my ass 
   R = 1; // R = radius of the sun sphere
 let ready = false,
   sunLight,
@@ -85,11 +85,16 @@ function init(model) {
   R = maxDim * 0.8;
   sunSphere = new THREE.Sphere(center, R);
 
+  // const boxBounds = new THREE.Box3Helper(box, 0xff0000);
+  // scene.add(boxBounds);
+
   // Sort nodes into leaves and swaying parts. Check the console for your node names.
   const names = [];
   model.traverse((o) => {
     if (o === model) return;
+
     names.push(o.name);
+
     if (o.isMesh) o.castShadow = o.receiveShadow = true;
     if (LEAF_NAME.test(o.name)) {
       if (leaves.some((l) => l.obj === o.parent)) return;
@@ -115,14 +120,28 @@ function init(model) {
   );
 
   // Ground and lighting
+  const backdropMat = new THREE.MeshStandardMaterial({
+    color: 0x3a4658,
+    roughness: 1,
+  });
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(maxDim * 8, maxDim * 8),
-    new THREE.MeshStandardMaterial({ color: 0x3a4658, roughness: 1 }),
+    backdropMat,
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(center.x, box.min.y, center.z);
   ground.receiveShadow = true;
   scene.add(ground);
+
+  const backdrop = new THREE.Mesh(
+    new THREE.PlaneGeometry(maxDim * 8, maxDim * 8),
+    backdropMat,
+  );
+  backdrop.position.set(center.x, center.y, center.z - R * 2);
+  backdrop.receiveShadow = true;
+  backdrop.layers.set(1);
+  sideView.cam.layers.enable(1);
+  scene.add(backdrop);
 
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(
     new RoomEnvironment(),
@@ -174,7 +193,6 @@ function place(cam, dir, up) {
   cam.far = R * 12;
   cam.lookAt(center);
 }
-
 function fit(cam, rect) {
   const aspect = rect.width / rect.height,
     ext = R * FRAME;
@@ -253,20 +271,14 @@ let axesOn = false;
 window.addEventListener('keydown', (e) => {
   if (!ready) return;
   const k = e.key;
-  if (k === 'ArrowLeft') sun.az -= rad(5);
-  else if (k === 'ArrowRight') sun.az += rad(5);
-  else if (k === 'ArrowUp') sun.el = Math.min(EL_MAX, sun.el + rad(3));
-  else if (k === 'ArrowDown') sun.el = Math.max(EL_MIN, sun.el - rad(3));
-  else if (k === 'r' || k === 'R') {
+  if (k === 'r' || k === 'R') {
     sun.az = rad(45);
     sun.el = rad(50);
   } else if (k === 'd' || k === 'D') toggleAxes();
   else return;
   applySun(true);
 });
-
-// Debug: show each leaf's local axes (red X, green Y, blue Z) to find which one points out of the leaf face.
-function toggleAxes() {
+function toggleAxes() { // debug
   axesOn = !axesOn;
   for (const l of leaves) {
     if (!l.axes) {
