@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plant simulation</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+
+    <div id="layout">
+      <section class="view" id="view-main">
+        <span class="label">Isometric: drag to move the sun</span>
+        <div id="controls">
+          <label
+            >Sun direction
+            <input id="az" type="range" min="0" max="360" step="1"
+          /></label>
+          <label
+            >Sun height <input id="el" type="range" min="5" max="89" step="1"
+          /></label>
+          <label
+            >Sway
+            <input id="sway" type="range" min="0" max="3" step="0.05" value="1"
+          /></label>
+          <p>Arrow keys nudge the sun. R resets. D shows leaf axes.</p>
+        </div>
+      </section>
+      <section class="view" id="view-top">
+        <span class="label">Top</span>
+      </section>
+      <section class="view" id="view-side">
+        <span class="label">Side</span>
+      </section>
+    </div>
+
+    <div id="status">Loading plant.glb…</div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
