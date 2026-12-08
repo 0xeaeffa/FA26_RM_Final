@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import GUI from 'three/addons/libs/lil-gui.module.min.js';
 
 /* ---------------- Config ---------------- */
 const MODEL_PATH = './public/tomato_plant.glb';
@@ -43,13 +44,20 @@ const [mainView, topView, sideView] = views;
 const sun = { az: rad(45), el: rad(50), dir: new THREE.Vector3() };
 const center = new THREE.Vector3(),
   size = new THREE.Vector3();
-let maxDim = 1, // max dimension my ass 
+const box = new THREE.Box3();
+let maxDim = 1, // max dimension my ass
   R = 1; // R = radius of the sun sphere
 let ready = false,
   sunLight,
   marker,
   line,
-  sunSphere;
+  sunSphere,
+  model,
+  ground,
+  backdrop,
+  baseDim, // plant size at load; helpers scale relative to this
+  gui,
+  guiShown = true;
 const leaves = [],
   swayers = [];
 const swayInput = $('sway');
@@ -75,15 +83,19 @@ new GLTFLoader().load(
   },
 );
 
-function init(model) {
+function init(loaded) {
+  scene.background = new THREE.Color(0xf0f0f0);
+  model = loaded;
   scene.add(model);
-  model.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
-  box.getCenter(center);
-  box.getSize(size);
-  maxDim = Math.max(size.x, size.y, size.z);
-  R = maxDim * 0.8;
+  measure();
+  baseDim = maxDim;
   sunSphere = new THREE.Sphere(center, R);
+
+  model.rotation.set(0, 100, 0);
+  const plantMat = new THREE.MeshStandardMaterial({
+    color: 0x688F5E,
+    roughness: 0.5,
+  });
 
   // const boxBounds = new THREE.Box3Helper(box, 0xff0000);
   // scene.add(boxBounds);
@@ -91,6 +103,7 @@ function init(model) {
   // Sort nodes into leaves and swaying parts. Check the console for your node names.
   const names = [];
   model.traverse((o) => {
+    o.material = plantMat;
     if (o === model) return;
 
     names.push(o.name);
@@ -121,23 +134,22 @@ function init(model) {
 
   // Ground and lighting
   const backdropMat = new THREE.MeshStandardMaterial({
-    color: 0x3a4658,
+    color: 0xffffff, //0x3a4658
     roughness: 1,
   });
-  const ground = new THREE.Mesh(
+  ground = new THREE.Mesh(
     new THREE.PlaneGeometry(maxDim * 8, maxDim * 8),
     backdropMat,
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(center.x, box.min.y, center.z);
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const backdrop = new THREE.Mesh(
+  backdrop = new THREE.Mesh(
     new THREE.PlaneGeometry(maxDim * 8, maxDim * 8),
     backdropMat,
   );
-  backdrop.position.set(center.x, center.y, center.z - R * 2);
+  // backdrop.rotation.y = Math.PI / 2;
   backdrop.receiveShadow = true;
   backdrop.layers.set(1);
   sideView.cam.layers.enable(1);
@@ -152,17 +164,7 @@ function init(model) {
   sunLight = new THREE.DirectionalLight(0xfff2dd, 3);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  Object.assign(sunLight.shadow.camera, {
-    left: -maxDim,
-    right: maxDim,
-    top: maxDim,
-    bottom: -maxDim,
-    near: R * 0.5,
-    far: R * 6,
-  });
   sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = maxDim * 0.01;
-  sunLight.target.position.copy(center);
   scene.add(sunLight, sunLight.target);
 
   // Sun indicator (visible in all three views)
@@ -177,13 +179,63 @@ function init(model) {
   line.frustumCulled = false;
   scene.add(marker, line);
 
-  // Cameras: isometric, top, side
-  const UP = new THREE.Vector3(0, 1, 0);
+  refit(); // positions ground, backdrop, shadow frustum and the three cameras
+  applySun(true);
+  // buildGUI();
+}
+
+/* ---------------- Measuring and re-framing (runs again when the GUI changes the model) ---------------- */
+const UP = new THREE.Vector3(0, 1, 0);
+
+function measure() {
+  model.updateMatrixWorld(true);
+  box.setFromObject(model);
+  box.getCenter(center);
+  box.getSize(size);
+  maxDim = Math.max(size.x, size.y, size.z);
+  R = maxDim * 0.8;
+  if (sunSphere) sunSphere.radius = R;
+}
+
+function refit() {
+  measure();
+  const k = maxDim / baseDim;
+  ground.scale.setScalar(k);
+  ground.position.set(center.x, box.min.y, center.z);
+  backdrop.scale.setScalar(k);
+  backdrop.position.set(center.x, center.y, center.z - R * 2);
+  marker.scale.setScalar(k);
+  const sc = sunLight.shadow.camera;
+  Object.assign(sc, {
+    left: -maxDim,
+    right: maxDim,
+    top: maxDim,
+    bottom: -maxDim,
+    near: R * 0.5,
+    far: R * 6,
+  });
+  sc.updateProjectionMatrix();
+  sunLight.shadow.normalBias = maxDim * 0.01;
+  sunLight.target.position.copy(center);
   place(mainView.cam, new THREE.Vector3(1, 1, 1).normalize(), UP);
   place(topView.cam, new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1));
-  place(sideView.cam, new THREE.Vector3(0, 0, 1), UP);
+  place(sideView.cam, new THREE.Vector3(1, 0, 0), UP);
 
-  applySun(true);
+  mainView.cam.zoom = 1.9;
+  topView.cam.zoom = 1.8;
+  topView.cam.rotation.z = rad(90);
+
+  sideView.cam.zoom = 2.2;
+  sideView.cam.setViewOffset(
+    renderer.domElement.clientWidth,
+    renderer.domElement.clientHeight,
+    0,
+    -80,
+    renderer.domElement.clientWidth,
+    renderer.domElement.clientHeight,
+  );
+
+  applySun(false);
 }
 
 function place(cam, dir, up) {
@@ -200,6 +252,86 @@ function fit(cam, rect) {
     w = h * aspect;
   Object.assign(cam, { left: -w, right: w, top: h, bottom: -h });
   cam.updateProjectionMatrix();
+}
+
+/* ---------------- Debug GUI (lil-gui, bundled with three.js examples) ---------------- */
+function buildGUI() {
+  gui = new GUI({ title: 'Plant debug (G to hide)' });
+
+  // Transform
+  const T = { scale: 1, rotX: 0, rotY: 0, rotZ: 0 };
+  const applyT = () => {
+    model.scale.setScalar(T.scale);
+    model.rotation.set(rad(T.rotX), rad(T.rotY), rad(T.rotZ));
+    refit();
+  };
+  const ft = gui.addFolder('Transform');
+  ft.add(T, 'scale', 0.1, 5, 0.01).onChange(applyT);
+  ft.add(T, 'rotX', -180, 180, 1).name('rotate X (deg)').onChange(applyT);
+  ft.add(T, 'rotY', -180, 180, 1).name('rotate Y (deg)').onChange(applyT);
+  ft.add(T, 'rotZ', -180, 180, 1).name('rotate Z (deg)').onChange(applyT);
+  ft.add(
+    {
+      reset() {
+        Object.assign(T, { scale: 1, rotX: 0, rotY: 0, rotZ: 0 });
+        ft.controllersRecursive().forEach((c) => c.updateDisplay());
+        applyT();
+      },
+    },
+    'reset',
+  ).name('Reset transform');
+
+  // Materials: optional override for leaves and for everything else (stems)
+  const groups = {
+    leaves: {
+      meshes: [],
+      p: { override: false, color: '#4caf50', roughness: 0.6, metalness: 0 },
+      mat: new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }),
+    },
+    stems: {
+      meshes: [],
+      p: { override: false, color: '#6b8e3a', roughness: 0.8, metalness: 0 },
+      mat: new THREE.MeshStandardMaterial(),
+    },
+  };
+  const isLeaf = (m) => {
+    for (let o = m; o && o !== model; o = o.parent)
+      if (LEAF_NAME.test(o.name)) return true;
+    return false;
+  };
+  model.traverse((m) => {
+    if (!m.isMesh) return;
+    m.userData.origMat = m.material;
+    (isLeaf(m) ? groups.leaves : groups.stems).meshes.push(m);
+  });
+
+  let wire = false;
+  const applyMat = () => {
+    for (const g of Object.values(groups)) {
+      g.mat.color.set(g.p.color);
+      g.mat.roughness = g.p.roughness;
+      g.mat.metalness = g.p.metalness;
+      g.mat.wireframe = wire;
+      for (const m of g.meshes) {
+        m.userData.origMat.wireframe = wire;
+        m.material = g.p.override ? g.mat : m.userData.origMat;
+      }
+    }
+  };
+
+  const fm = gui.addFolder('Material');
+  for (const [name, g] of Object.entries(groups)) {
+    const f = fm.addFolder(name === 'leaves' ? 'Leaves' : 'Stems');
+    f.add(g.p, 'override').name('override material').onChange(applyMat);
+    f.addColor(g.p, 'color').onChange(applyMat);
+    f.add(g.p, 'roughness', 0, 1, 0.01).onChange(applyMat);
+    f.add(g.p, 'metalness', 0, 1, 0.01).onChange(applyMat);
+  }
+  fm.add({ wireframe: false }, 'wireframe').onChange((v) => {
+    wire = v;
+    applyMat();
+  });
+  applyMat();
 }
 
 /* ---------------- Sun control ---------------- */
@@ -269,16 +401,21 @@ $('el').addEventListener('input', (e) => {
 
 let axesOn = false;
 window.addEventListener('keydown', (e) => {
-  if (!ready) return;
+  if (!ready || e.target.closest?.('.lil-gui')) return; // ignore keys typed into the GUI
   const k = e.key;
   if (k === 'r' || k === 'R') {
     sun.az = rad(45);
     sun.el = rad(50);
   } else if (k === 'd' || k === 'D') toggleAxes();
-  else return;
+  else if (k === 'g' || k === 'G') {
+    guiShown = !guiShown;
+    gui.show(guiShown);
+    return;
+  } else return;
   applySun(true);
 });
-function toggleAxes() { // debug
+function toggleAxes() {
+  // debug
   axesOn = !axesOn;
   for (const l of leaves) {
     if (!l.axes) {

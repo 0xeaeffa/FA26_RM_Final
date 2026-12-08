@@ -1,12 +1,9 @@
 :root {
-  --bg: #0e1116;
+  --bg: #fefefe;
   --line: rgba(255, 255, 255, 0.18);
-  --text: #e6e9ee;
+  --text: #444; /* #e6e9ee */
   font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
+    monospace
 }
 
 html,
@@ -61,14 +58,15 @@ body {
   left: 10px;
   font-size: 13px;
   pointer-events: none;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  /* text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); */
 }
 
 #controls {
   position: absolute;
   left: 10px;
   bottom: 10px;
-  display: grid;
+  /* display: grid; */
+  display: none;
   gap: 6px;
   padding: 10px 12px;
   background: rgba(14, 17, 22, 0.72);
